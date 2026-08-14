@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -18,6 +19,16 @@ func TestCreateReturnsAccepted(t *testing.T) {
 	NewHandler(store).ServeHTTP(response, request)
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusAccepted)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := body["id"]; !ok {
+		t.Fatalf("response body = %s, want snake_case id field", response.Body.String())
+	}
+	if _, ok := body["ID"]; ok {
+		t.Fatalf("response body = %s, should not expose Go field names", response.Body.String())
 	}
 }
 

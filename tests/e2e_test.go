@@ -38,7 +38,9 @@ func TestNotificationCreatedByAPIIsDelivered(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	var created notification.Notification
+	var created struct {
+		ID string `json:"id"`
+	}
 	if err := json.NewDecoder(response.Body).Decode(&created); err != nil {
 		t.Fatal(err)
 	}

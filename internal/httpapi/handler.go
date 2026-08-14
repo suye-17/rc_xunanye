@@ -24,6 +24,23 @@ type createInput struct {
 	IdempotencyKey string            `json:"idempotency_key"`
 }
 
+type notificationResponse struct {
+	ID             string              `json:"id"`
+	TargetURL      string              `json:"target_url"`
+	Method         string              `json:"method"`
+	Headers        map[string]string   `json:"headers,omitempty"`
+	Body           string              `json:"body"`
+	IdempotencyKey string              `json:"idempotency_key,omitempty"`
+	Status         notification.Status `json:"status"`
+	AttemptCount   int                 `json:"attempt_count"`
+	NextAttemptAt  time.Time           `json:"next_attempt_at"`
+	LeaseUntil     *time.Time          `json:"lease_until,omitempty"`
+	LastError      string              `json:"last_error,omitempty"`
+	LastStatusCode int                 `json:"last_status_code,omitempty"`
+	CreatedAt      time.Time           `json:"created_at"`
+	UpdatedAt      time.Time           `json:"updated_at"`
+}
+
 func NewHandler(store *notification.Store) http.Handler {
 	return &handler{store: store}
 }
@@ -59,7 +76,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	if !created {
 		status = http.StatusOK
 	}
-	writeJSON(w, status, item)
+	writeJSON(w, status, responseFrom(item))
 }
 
 func (h *handler) get(w http.ResponseWriter, r *http.Request, id string) {
@@ -72,7 +89,7 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request, id string) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load notification"})
 		return
 	}
-	writeJSON(w, http.StatusOK, item)
+	writeJSON(w, http.StatusOK, responseFrom(item))
 }
 
 func validate(input createInput) error {
@@ -90,4 +107,23 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(value)
+}
+
+func responseFrom(item notification.Notification) notificationResponse {
+	return notificationResponse{
+		ID:             item.ID,
+		TargetURL:      item.TargetURL,
+		Method:         item.Method,
+		Headers:        item.Headers,
+		Body:           item.Body,
+		IdempotencyKey: item.IdempotencyKey,
+		Status:         item.Status,
+		AttemptCount:   item.AttemptCount,
+		NextAttemptAt:  item.NextAttemptAt,
+		LeaseUntil:     item.LeaseUntil,
+		LastError:      item.LastError,
+		LastStatusCode: item.LastStatusCode,
+		CreatedAt:      item.CreatedAt,
+		UpdatedAt:      item.UpdatedAt,
+	}
 }

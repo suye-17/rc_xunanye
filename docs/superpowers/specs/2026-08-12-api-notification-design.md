@@ -108,7 +108,7 @@ HTTP API --> SQLite notifications 表 --> 后台 Worker --> 外部供应商 HTTP
 失败策略：
 
 - HTTP 2xx 为成功；非 2xx、DNS/连接错误和超时都视为失败。
-- 最多尝试 8 次，失败后延迟 `min(2^attempt_count 秒, 1 小时)`，并加入小幅随机抖动。
+- 最多尝试 8 次，失败后延迟 `min(2^attempt_count 秒, 1 小时)`。MVP 使用固定指数退避，暂不加入随机抖动，便于测试和解释；多实例部署时再加入抖动以降低同一供应商的重试尖峰。
 - 达到上限后状态设为 `dead_letter`，保留原始任务、最后错误和状态码，供人工排障或后续补偿。
 - `processing` 任务的租约过期后恢复为可认领状态，处理 Worker 崩溃。
 - MVP 不删除死信数据，也不自动重放；保留记录比在缺少运维措施时自动重放更可控。
@@ -132,7 +132,9 @@ HTTP API --> SQLite notifications 表 --> 后台 Worker --> 外部供应商 HTTP
 
 ## 8. 依赖与工程决策
 
-服务使用 Go 标准库完成 HTTP Server、HTTP Client、JSON 和并发控制；SQLite 驱动选择纯 Go 的 `modernc.org/sqlite`，避免本地和 CI 环境的 CGO 依赖。
+服务使用 Go 标准库完成 HTTP Server、HTTP Client、JSON 和并发控制。最初方案倾向选择纯 Go 的 `modernc.org/sqlite` 以避免 CGO 依赖；实际实现阶段由于当前 Docker 环境访问 Go 模块代理超时，改为使用 Ubuntu 软件源提供的 `github.com/mattn/go-sqlite3`，并在 `go.mod` 中通过 `replace` 指向容器内系统源码路径。
+
+这是一个环境约束下的 MVP 取舍：优先保证代码可运行、可测试、可交付；代价是构建环境需要 Go、GCC、SQLite 开发库和该系统源码路径。正式 CI 或生产构建应改为使用受控模块代理下载固定版本依赖，或提交 vendor 目录，从而消除对容器本地路径的依赖。
 
 不使用调度框架：一个按短周期轮询的 Worker 已能覆盖到期任务和租约恢复，代码与故障模式更少。流量增加后可引入专用调度器或以数据库的 `SKIP LOCKED` 机制支持多 Worker。
 
@@ -151,7 +153,7 @@ HTTP API --> SQLite notifications 表 --> 后台 Worker --> 外部供应商 HTTP
 - Repository 单测：任务插入、幂等键重复、原子认领、租约过期恢复、状态流转。
 - Worker 单测：使用 `httptest.Server` 验证 2xx 成功、超时/5xx 的重试排期，以及达到上限后的死信状态。
 - API 单测：请求校验、`202` 响应、幂等提交和任务查询。
-- 端到端测试：启动真实服务与模拟供应商，提交通知并轮询至 `delivered`；对持续失败的供应商验证最终进入 `dead_letter`。
+- 端到端测试：启动真实服务与模拟供应商，提交通知并验证最终进入 `delivered`。失败进入 `dead_letter` 的行为由 Dispatcher 单元测试覆盖。
 
 每个新增行为均先写失败测试并观察其因功能缺失而失败，再写最小实现使其通过。
 
